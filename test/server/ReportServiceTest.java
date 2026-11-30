@@ -48,44 +48,48 @@ class ReportServiceTest {
         return new ReportRequest(mode, branchId, date, new ArrayList<>(), new ArrayList<>());
     }
 
-    /** All the report lines as one text, so a test can check what it contains. */
+    /**
+     * All the report lines as one text, so a test can check what it contains.
+     * The report is a table whose columns are padded with spaces. Here every run of spaces becomes one space,
+     * so a test checks the values ("Tel Aviv 2 3") and not the exact width of each column.
+     */
     private String text(ReportResult report) {
-        return String.join("\n", report.lines());
+        return String.join("\n", report.lines()).replaceAll(" {2,}", " ");
     }
 
     @Test
     void byBranchForTheWholeNetworkShowsEveryBranchAndATotal() {
         ReportResult report = service.generate(manager, request(ReportMode.BY_BRANCH, 0, null));
 
-        assertTrue(text(report).contains("Branch Tel Aviv: 2 sales, 3 items"));
-        assertTrue(text(report).contains("Branch Haifa: 1 sales, 3 items"));
-        assertTrue(text(report).contains("Network total: 3 sales, 6 items"));
+        assertTrue(text(report).contains("Tel Aviv 2 3 "));
+        assertTrue(text(report).contains("Haifa 1 3 "));
+        assertTrue(text(report).contains("TOTAL 3 6 "));
     }
 
     @Test
     void byBranchForOneBranchShowsOnlyThatBranch() {
         ReportResult report = service.generate(manager, request(ReportMode.BY_BRANCH, 2, null));
 
-        assertTrue(text(report).contains("Branch Haifa"));
+        assertTrue(text(report).contains("Haifa"));
         assertFalse(text(report).contains("Tel Aviv"));
-        assertFalse(text(report).contains("Network total"));
+        assertFalse(text(report).contains("TOTAL"));
     }
 
     @Test
     void aDateKeepsOnlyTheSalesOfThatDay() {
         ReportResult report = service.generate(manager, request(ReportMode.BY_BRANCH, 0, LocalDate.of(2026, 1, 6)));
 
-        assertTrue(text(report).contains("Branch Tel Aviv: 1 sales, 1 items"));
-        assertTrue(text(report).contains("Branch Haifa: 0 sales, 0 items"));
+        assertTrue(text(report).contains("Tel Aviv 1 1 "));
+        assertTrue(text(report).contains("Haifa 0 0 "));
     }
 
     @Test
     void byProductListsEveryProductWhenNoneAreChosen() {
         ReportResult report = service.generate(manager, request(ReportMode.BY_PRODUCT, 0, null));
 
-        assertTrue(text(report).contains("Cotton T-Shirt (Tops): sold 5 units"));
-        assertTrue(text(report).contains("Slim Jeans (Pants): sold 1 units"));
-        assertTrue(text(report).contains("Sneakers (Shoes): sold 0 units"));
+        assertTrue(text(report).contains("Cotton T-Shirt Tops 5 "));
+        assertTrue(text(report).contains("Slim Jeans Pants 1 "));
+        assertTrue(text(report).contains("Sneakers Shoes 0 "));
     }
 
     @Test
@@ -108,7 +112,7 @@ class ReportServiceTest {
 
         ReportResult report = service.generate(manager, request);
 
-        assertTrue(text(report).contains("Category Tops: sold 5 units"));
+        assertTrue(text(report).contains("Tops 5 "));
     }
 
     @Test
@@ -138,7 +142,7 @@ class ReportServiceTest {
     void aCashierMakingAReportByBranchSeesOnlyHisOwnBranch() {
         ReportResult report = service.generate(cashier, request(ReportMode.BY_BRANCH, 0, null));
 
-        assertTrue(text(report).contains("Scope: Branch Tel Aviv"));
+        assertTrue(text(report).contains("Scope : Branch Tel Aviv"));
         assertFalse(text(report).contains("Haifa"));
     }
 
@@ -148,7 +152,7 @@ class ReportServiceTest {
 
         ReportResult report = service.generate(salesperson, request(ReportMode.BY_BRANCH, 1, null));
 
-        assertTrue(text(report).contains("Scope: Branch Haifa"));
+        assertTrue(text(report).contains("Scope : Branch Haifa"));
         assertFalse(text(report).contains("Tel Aviv"));
     }
 
@@ -156,8 +160,8 @@ class ReportServiceTest {
     void aCashierMakingAReportByProductSeesOnlyHisOwnBranch() {
         ReportResult report = service.generate(cashier, request(ReportMode.BY_PRODUCT, 0, null));
 
-        assertTrue(text(report).contains("Scope: Branch Tel Aviv"));
-        assertTrue(text(report).contains("Cotton T-Shirt (Tops): sold 2 units"));
+        assertTrue(text(report).contains("Scope : Branch Tel Aviv"));
+        assertTrue(text(report).contains("Cotton T-Shirt Tops 2 "));
     }
 
     @Test
@@ -166,8 +170,8 @@ class ReportServiceTest {
 
         ReportResult report = service.generate(salesperson, request(ReportMode.BY_CATEGORY, 1, null));
 
-        assertTrue(text(report).contains("Scope: Branch Haifa"));
-        assertTrue(text(report).contains("Category Tops: sold 3 units"));
+        assertTrue(text(report).contains("Scope : Branch Haifa"));
+        assertTrue(text(report).contains("Tops 3 "));
     }
 
     @Test
@@ -176,9 +180,9 @@ class ReportServiceTest {
         ReportResult byProduct = service.generate(manager, request(ReportMode.BY_PRODUCT, 0, null));
         ReportResult byCategory = service.generate(manager, request(ReportMode.BY_CATEGORY, 0, null));
 
-        assertTrue(text(byBranch).contains("Network total"));
-        assertTrue(text(byProduct).contains("Scope: The whole network"));
-        assertTrue(text(byCategory).contains("Scope: The whole network"));
+        assertTrue(text(byBranch).contains("TOTAL"));
+        assertTrue(text(byProduct).contains("Scope : The whole network"));
+        assertTrue(text(byCategory).contains("Scope : The whole network"));
     }
 
     @Test
@@ -190,8 +194,9 @@ class ReportServiceTest {
     void theReportNeverShowsWhoSold() {
         ReportResult report = service.generate(manager, request(ReportMode.BY_PRODUCT, 0, null));
 
+        // "demo" is the employee who made every sale in this test, and must never appear.
+        // moshe DOES appear, on purpose: the header names who created the report, not who sold.
         assertFalse(text(report).contains("demo"));
-        assertFalse(text(report).contains("moshe"));
     }
 
     @Test

@@ -6,9 +6,11 @@ import common.Product;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import server.inventory.InMemoryInventoryRepository;
 import server.inventory.InventoryService;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,6 +22,10 @@ class PartThreeHandlerTest {
     private final User manager = new User("moshe", Role.SHIFT_MANAGER, "Tel Aviv");
     private final User cashier = new User("dana", Role.CASHIER, "Tel Aviv");
     private final User seller = new User("avi", Role.SALESPERSON, "Tel Aviv");
+
+    /** A fresh empty folder for every test, so the handler never reads the real data/users.txt. */
+    @TempDir
+    Path folder;
 
     private PartThreeHandler handler;
     private Database db;
@@ -35,7 +41,7 @@ class PartThreeHandlerTest {
         repository.addProduct(new Product(1, "Polo Shirt", Category.SHIRTS, 100.0));
         repository.findByBranch("Tel Aviv").addStock(1, 10);
         db = new Database();
-        handler = new PartThreeHandler(db, repository, new InventoryService(repository));
+        handler = new PartThreeHandler(db, repository, new InventoryService(repository), folder.resolve("users.txt"));
     }
 
     private Response send(User user, RequestType type, java.io.Serializable payload) {
@@ -91,8 +97,9 @@ class PartThreeHandlerTest {
         ReportRequest request = new ReportRequest(ReportMode.BY_BRANCH, 0, null, new ArrayList<>(), new ArrayList<>());
         Response response = send(manager, RequestType.GET_REPORT, request);
 
-        String text = ((ReportResult) response.getData()).asText();
-        assertTrue(text.contains("Branch Tel Aviv: 1 sales, 3 items, revenue 300.00"));
+        // The report is a table padded with spaces: every run of spaces becomes one space before checking.
+        String text = ((ReportResult) response.getData()).asText().replaceAll(" {2,}", " ");
+        assertTrue(text.contains("Tel Aviv 1 3 300.00"));
     }
 
     @Test
