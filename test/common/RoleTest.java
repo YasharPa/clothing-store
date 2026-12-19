@@ -2,6 +2,7 @@ package common;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,5 +41,12 @@ class RoleTest {
         assertTrue(Role.ADMIN.can(Permission.VIEW_ALL_BRANCHES));
         assertFalse(Role.ADMIN.can(Permission.SELL));
         assertFalse(Role.ADMIN.can(Permission.RESTOCK));
+    }
+
+    @Test
+    void onlyTheAdminManagesEmployees() {
+        for (Role role : Role.values()) {
+            assertEquals(role == Role.ADMIN, role.can(Permission.MANAGE_EMPLOYEES), role.toString());
+        }
     }
 }

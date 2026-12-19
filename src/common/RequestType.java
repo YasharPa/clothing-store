@@ -30,6 +30,20 @@ public enum RequestType {
     RESTOCK_ITEM,
     /** No payload. The answer's data is an ArrayList of String, one per branch: "number - name". */
     GET_BRANCHES,
-    /** No payload. The answer's data is an ArrayList of User: every employee, without passwords. Admin only. */
-    GET_EMPLOYEES
+    /** No payload. The answer's data is an ArrayList of Employee: every employee, without passwords. Admin only. */
+    GET_EMPLOYEES,
+    /** Payload: NewEmployee. Creates an employee account; the answer's data is the saved Employee. Admin only. */
+    ADD_EMPLOYEE,
+    /** Payload: Employee (found by its username). Updates the details; the answer's data is the saved Employee. Admin only. */
+    UPDATE_EMPLOYEE,
+    /** Payload: a String (the username). Deletes the employee's account. Admin only. */
+    DELETE_EMPLOYEE,
+    /** Payload: Credentials (the employee's username and the NEW password). Admin only. */
+    RESET_PASSWORD,
+    /** Payload: PasswordChange (the current and the new password). Changes the password of the logged-in user. */
+    CHANGE_MY_PASSWORD,
+    /** No payload. The answer's data is the PasswordPolicy in force. Needs a logged-in user. */
+    GET_PASSWORD_POLICY,
+    /** Payload: PasswordPolicy. Replaces the password policy. Admin only. */
+    SET_PASSWORD_POLICY
 }

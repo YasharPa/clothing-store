@@ -12,5 +12,7 @@ public enum Permission {
     /** Buy new stock for your branch (the stock goes up). */
     RESTOCK,
     /** See the inventory of every branch, not only your own. */
-    VIEW_ALL_BRANCHES
+    VIEW_ALL_BRANCHES,
+    /** Create, change and delete employee accounts, and set the password policy. */
+    MANAGE_EMPLOYEES
 }

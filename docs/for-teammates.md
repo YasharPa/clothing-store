@@ -73,13 +73,58 @@ Add your screens there (for example tabs, or buttons that open them). It already
 
 ## Things that are not decided yet (ask the group)
 - **Branches** are plain text (`"Tel Aviv"`). A fixed list or a `Branch` class may be better for inventory.
-- **The admin screen** (create employee accounts) is not built. The server side exists:
-  send `Request(ADD_USER, new NewAccount(username, password, role, branch))` as a logged-in ADMIN.
 - **Customers** are records, not users; there are no customer logins.
 - The windows use **Swing**.
 
+## Employees and the password policy (requirements 3 and 8)
+
+**Requests** (they need a logged-in user whose role has `Permission.MANAGE_EMPLOYEES`, today only ADMIN,
+except the two marked "everyone", which any logged-in user may send):
+
+| Request | Payload | Answer's data |
+|---|---|---|
+| `GET_EMPLOYEES` | none | `ArrayList<Employee>` |
+| `ADD_EMPLOYEE` | `NewEmployee` (details + first password) | the saved `Employee` (with its number) |
+| `UPDATE_EMPLOYEE` | `Employee` (found by username) | the saved `Employee` |
+| `DELETE_EMPLOYEE` | `String` username | none |
+| `RESET_PASSWORD` | `Credentials` (username + the new password) | none |
+| `CHANGE_MY_PASSWORD` (everyone) | `PasswordChange` (current + new password) | none |
+| `GET_PASSWORD_POLICY` (everyone) | none | `PasswordPolicy` |
+| `SET_PASSWORD_POLICY` | `PasswordPolicy` | none |
+
+**Who does what on the server**
+- `ClientHandler` passes these requests to `EmployeeHandler`, which only checks the payload and builds the `Response`.
+- `EmployeeService` holds the rules: the permission, valid details (ID 9 digits, phone 9-10 digits, the same as
+  customers), the password policy, "an employee who is logged in cannot be deleted and their role/branch cannot
+  change", "the last admin cannot be deleted or demoted". It writes the log lines
+  (`EMPLOYEE_REGISTRATION`, `EMPLOYEE_UPDATED`, `EMPLOYEE_DELETED`, `POLICY_CHANGED`), never with a password,
+  ID number or account number.
+- `UserStore` keeps the file and the uniqueness of username, ID number and employee number.
+- The password policy lives in the `Database` (`settings.txt`), where it already was.
+
+**`common.Employee extends User`**: the same username, role and branch plus the personal details.
+The login answer is still a plain `User`, so `user.getBranch()` etc. work as before and personal details
+only travel to an admin.
+
+**`data/users.txt`** now starts with a line `nextEmployeeNumber;NUMBER` and has ten fields per employee:
+`username;salt;hash;ROLE;branch;employeeNumber;fullName;idNumber;phone;accountNumber`.
+An old file with five fields is still read; those employees get a number and empty details
+(fill them in on the admin screen). Employee numbers start at 1001 and are never given twice,
+also after an employee is deleted.
+
+**The test accounts changed:** `SeedUsers` now creates passwords that follow the default policy
+(`Admin-test-1`, `Manager-test-1`, `Cashier-test-1`, `Seller-test-1`). An existing `data/users.txt`
+keeps its old passwords; delete the file and run `SeedUsers` again to get the new ones.
+
+**On the client**: `EmployeePanel` and `PasswordPolicyPanel` are `JPanel`s, shown as tabs in `AdminWindow`,
+which `MainWindow` opens from the "Manage employees" button. Every user also has a "Change my password"
+button (`ChangePasswordDialog`). To send a request from a screen without freezing it,
+`BackgroundRequest.send(connection, request, answer -> ...)` wraps the `SwingWorker` pattern.
+
 ## Known limits
+- Employee management: a role or branch change is refused while that employee is logged in, so there is no
+  "kick out" yet.
 - If a computer loses its connection silently (cable pulled), the server only notices when the operating
   system times out the connection, so that user may stay "logged in" for a while.
-- There is no password reset yet: a forgotten password needs a new account.
+- A forgotten password cannot be recovered; an admin sets a new one ("New password" on the admin screen).
 - `data/users.txt` is git-ignored; each of us creates our own with `SeedUsers`.
