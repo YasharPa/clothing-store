@@ -88,7 +88,13 @@ public class PartThreeHandler {
                 default -> new Response(false, "Unknown request");
             };
         } catch (ServiceException | InventoryException | IllegalArgumentException e) {
+            // A rule was broken (not enough stock, no permission, a bad ID...): tell the user why.
             return new Response(false, e.getMessage());
+        } catch (RuntimeException e) {
+            // Something unexpected (a file that could not be saved, a number too big to add...).
+            // The client gets an answer and stays connected; the details go to the server's console only.
+            System.err.println("Problem while handling " + request.getType() + ": " + e);
+            return new Response(false, "The server ran into a problem and could not do this. Please try again.");
         }
     }
 

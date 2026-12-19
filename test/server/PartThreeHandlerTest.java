@@ -173,6 +173,16 @@ class PartThreeHandlerTest {
     }
 
     @Test
+    void anUnexpectedErrorIsAnsweredInsteadOfThrown() {
+        // 10 in stock + the largest int does not fit in an int: BranchInventory throws ArithmeticException.
+        Response response = send(manager, RequestType.RESTOCK_ITEM, new StockChange(1, Integer.MAX_VALUE));
+
+        assertFalse(response.isSuccess());
+        Response inventory = send(manager, RequestType.GET_INVENTORY, null);
+        assertEquals(10, ((ArrayList<StockItem>) inventory.getData()).get(0).quantity());
+    }
+
+    @Test
     void aCashierCannotBuyStock() {
         Response response = send(cashier, RequestType.RESTOCK_ITEM, new StockChange(1, 5));
 

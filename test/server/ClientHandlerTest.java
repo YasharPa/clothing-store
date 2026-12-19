@@ -1,6 +1,10 @@
 package server;
 
+import client.ServerConnection;
 import common.Credentials;
+import common.Customer;
+import common.CustomerType;
+import common.DataTransfer.CustomerForm;
 import common.NewAccount;
 import common.Request;
 import common.RequestType;
@@ -13,7 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -307,5 +314,58 @@ class ClientHandlerTest {
 
         assertFalse(response.isSuccess());
         assertEquals("The request has no type", response.getMessage());
+    }
+
+    @Test
+    void loginWaitsWhileAnEmployeeChangeHoldsTheUserStore() throws InterruptedException {
+        AtomicReference<Response> answer = new AtomicReference<>();
+        Thread loggingIn = new Thread(() -> answer.set(login("dana", "pass-123")));
+
+        // EmployeeService deletes an employee or changes their role while holding this lock.
+        synchronized (store) {
+            loggingIn.start();
+            loggingIn.join(300);
+            // The login must wait: otherwise a delete could happen between its password check and logIn().
+            assertTrue(loggingIn.isAlive());
+            assertFalse(loggedInUsers.isLoggedIn("dana"));
+        }
+        loggingIn.join(5000);
+
+        assertTrue(answer.get().isSuccess());
+        assertTrue(loggedInUsers.isLoggedIn("dana"));
+    }
+
+    @Test
+    void aChangedCustomerIsSentWithItsNewDetailsOnTheSameConnection() throws Exception {
+        try (ServerSocket serverSocket = new ServerSocket(0)) {
+            Thread server = new Thread(() -> {
+                try {
+                    Socket socket = serverSocket.accept();
+                    new ClientHandler(socket, store, loggedInUsers, db).run();
+                } catch (IOException e) {
+                    // the test is over
+                }
+            });
+            server.setDaemon(true);
+            server.start();
+
+            try (ServerConnection connection = new ServerConnection("localhost", serverSocket.getLocalPort())) {
+                assertTrue(connection.send(new Request(RequestType.LOGIN, new Credentials("dana", "pass-123")))
+                        .isSuccess());
+                // A customer of our own, so the shared test data of other tests is not touched.
+                String id = String.format("7%08d", System.nanoTime() % 100_000_000L);
+                assertTrue(connection.send(new Request(RequestType.ADD_CUSTOMER,
+                        new CustomerForm(CustomerType.NEW, id, "First Name", "0501234567"))).isSuccess());
+                Customer before = (Customer) connection.send(new Request(RequestType.GET_CUSTOMER, id)).getData();
+                assertEquals("First Name", before.getFullName());
+
+                connection.send(new Request(RequestType.UPDATE_CUSTOMER,
+                        new CustomerForm(null, id, "Second Name", "0501234567")));
+                Customer after = (Customer) connection.send(new Request(RequestType.GET_CUSTOMER, id)).getData();
+
+                // The server sends the same Customer object again; the client must still see the new name.
+                assertEquals("Second Name", after.getFullName());
+            }
+        }
     }
 }
