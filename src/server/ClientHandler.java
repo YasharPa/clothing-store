@@ -2,10 +2,8 @@ package server;
 
 import common.Credentials;
 import common.LogType;
-import common.NewAccount;
 import common.Request;
 import common.Response;
-import common.Role;
 import common.User;
 
 import java.io.EOFException;
@@ -26,6 +24,7 @@ public class ClientHandler implements Runnable {
     private final UserStore userStore;
     private final LoggedInUsers loggedInUsers;
     private final PartThreeHandler partThree = new PartThreeHandler();
+    private final EmployeeHandler employees;
     private final LogService log = LogService.getInstance();
 
     /** Who is logged in on this connection. Null until a login succeeds. */
@@ -37,9 +36,18 @@ public class ClientHandler implements Runnable {
      * @param loggedInUsers who is logged in right now (shared by all handlers), used to block double logins
      */
     public ClientHandler(Socket socket, UserStore userStore, LoggedInUsers loggedInUsers) {
+        this(socket, userStore, loggedInUsers, Database.getInstance());
+    }
+
+    /**
+     * The same, with the Database that holds the password policy given from outside
+     * (the tests pass a temporary one, so they never depend on the real data folder).
+     */
+    ClientHandler(Socket socket, UserStore userStore, LoggedInUsers loggedInUsers, Database db) {
         this.socket = socket;
         this.userStore = userStore;
         this.loggedInUsers = loggedInUsers;
+        this.employees = new EmployeeHandler(new EmployeeService(userStore, loggedInUsers, db));
     }
 
     /** The job of the thread: talk to the client until it disconnects. */
@@ -116,10 +124,11 @@ public class ClientHandler implements Runnable {
         return switch (request.getType()) {
             case LOGIN -> login(request);
             case LOGOUT -> handleLogout();
-            case ADD_USER -> addUser(request);
             case ECHO -> echo(request);
             case GET_CUSTOMERS, GET_CUSTOMER, ADD_CUSTOMER, UPDATE_CUSTOMER, GET_REPORT, GET_LOGS,
-                 GET_INVENTORY, SELL_ITEM, RESTOCK_ITEM, GET_BRANCHES, GET_EMPLOYEES -> partThree.handle(user, request);
+                 GET_INVENTORY, SELL_ITEM, RESTOCK_ITEM, GET_BRANCHES -> partThree.handle(user, request);
+            case ADD_USER, GET_EMPLOYEES, ADD_EMPLOYEE, UPDATE_EMPLOYEE, DELETE_EMPLOYEE, RESET_PASSWORD,
+                 CHANGE_MY_PASSWORD, GET_PASSWORD_POLICY, SET_PASSWORD_POLICY -> employees.handle(user, request);
         };
     }
 
@@ -160,34 +169,6 @@ public class ClientHandler implements Runnable {
         }
         logOut();
         return new Response(true, "Logged out");
-    }
-
-    /** Creates a new user. Authorization: only a logged-in ADMIN is allowed. */
-    private Response addUser(Request request) {
-        if (user == null) {
-            return new Response(false, "Please log in first");
-        }
-        if (user.getRole() != Role.ADMIN) {
-            System.out.println(user.getUsername() + " tried to add a user but is not an admin");
-            return new Response(false, "Not allowed: only an admin can add users");
-        }
-        if (!(request.getPayload() instanceof NewAccount account)) {
-            return new Response(false, "Adding a user needs the account details");
-        }
-
-        try {
-            userStore.addUser(account.getUsername(), account.getPassword(), account.getRole(), account.getBranch());
-        } catch (IllegalArgumentException e) {
-            return new Response(false, e.getMessage()); // for example: the username already exists
-        } catch (IOException e) {
-            System.err.println("Could not save the new user: " + e);
-            return new Response(false, "The server could not save the new user");
-        }
-
-        System.out.println(user.getUsername() + " added the user \"" + account.getUsername() + "\"");
-        log.log(LogType.EMPLOYEE_REGISTRATION, user.getUsername(), "Added the user " + account.getUsername()
-                + " (" + account.getRole() + ", " + account.getBranch() + ")");
-        return new Response(true, "Added the user " + account.getUsername());
     }
 
     private Response echo(Request request) {

@@ -11,7 +11,9 @@ import common.DataTransfer.ReportRequest;
 import common.DataTransfer.ReportResult;
 import common.DataTransfer.SaleForm;
 import common.DataTransfer.StockChange;
-import common.NewAccount;
+import common.Employee;
+import common.NewEmployee;
+import common.PasswordChange;
 import common.Protocol;
 import common.Request;
 import common.RequestType;
@@ -66,10 +68,11 @@ public class Console {
                 System.out.println("5. Show the inventory of my branch");
                 System.out.println("6. Sell a product");
                 System.out.println("7. Buy stock");
-                System.out.println("8. Show all employees");
                 if (isAdmin) {
+                    System.out.println("8. Show all employees");
                     System.out.println("9. Manage employees");
                 }
+                System.out.println("10. Change my password");
                 System.out.println("0. Exit");
                 System.out.print("Choice: ");
                 String choice = in.readLine();
@@ -160,13 +163,17 @@ public class Console {
             int quantity = Integer.parseInt(in.readLine().trim());
             StockChange change = new StockChange(productId, quantity);
             System.out.println(send(connection, RequestType.RESTOCK_ITEM, change).getMessage());
-        } else if (choice.equals("8")) {
-            List<User> employees = (List<User>) send(connection, RequestType.GET_EMPLOYEES, null).getData();
-            for (User employee : employees) {
-                System.out.println(employee);
-            }
+        } else if (choice.equals("8") && isAdmin) {
+            showEmployees(connection);
         } else if (choice.equals("9") && isAdmin) {
             manageEmployees(connection, in);
+        } else if (choice.equals("10")) {
+            System.out.print("Current password: ");
+            String current = in.readLine();
+            System.out.print("New password: ");
+            String next = in.readLine();
+            System.out.println(send(connection, RequestType.CHANGE_MY_PASSWORD,
+                    new PasswordChange(current, next)).getMessage());
         } else {
             System.out.println("Please choose from the menu");
         }
@@ -290,7 +297,7 @@ public class Console {
         }
         return response;
     }
-    /** The employee screen of the admin. Adding works; the other actions are not supported yet. */
+    /** The employee menu of the admin: show, add, update, delete, and set a new password. */
     private static void manageEmployees(ServerConnection connection, BufferedReader in) throws IOException {
         System.out.println("1. Show all employees");
         System.out.println("2. Add an employee");
@@ -300,25 +307,83 @@ public class Console {
         System.out.print("Choice: ");
         String choice = in.readLine().trim();
         if (choice.equals("1")) {
-            List<User> employees = (List<User>) send(connection, RequestType.GET_EMPLOYEES, null).getData();
-            for (User employee : employees) {
-                System.out.println(employee);
-            }
+            showEmployees(connection);
         } else if (choice.equals("2")) {
             System.out.print("Username: ");
             String username = in.readLine().trim();
+            Employee details = askDetails(in, new Employee(username, null, "", 0, "", "", "", ""));
             System.out.print("Password: ");
-            String password = in.readLine().trim();
-            System.out.print("Role " + Arrays.toString(Role.values()) + ": ");
-            Role role = Role.valueOf(in.readLine().trim().toUpperCase());
-            System.out.print("Branch: ");
-            String branch = in.readLine().trim();
-            NewAccount account = new NewAccount(username, password, role, branch);
-            System.out.println(send(connection, RequestType.ADD_USER, account).getMessage());
-        } else if (choice.equals("3") || choice.equals("4") || choice.equals("5")) {
-            System.out.println("Not supported yet.");
+            String password = in.readLine();
+            System.out.println(send(connection, RequestType.ADD_EMPLOYEE,
+                    new NewEmployee(details, password)).getMessage());
+        } else if (choice.equals("3")) {
+            Employee old = findEmployee(connection, askUsername(in));
+            System.out.println("Press Enter to keep the value in [brackets].");
+            System.out.println(send(connection, RequestType.UPDATE_EMPLOYEE, askDetails(in, old)).getMessage());
+        } else if (choice.equals("4")) {
+            Employee old = findEmployee(connection, askUsername(in));
+            System.out.print("Delete " + old + "? (yes/no): ");
+            if (in.readLine().trim().equalsIgnoreCase("yes")) {
+                System.out.println(send(connection, RequestType.DELETE_EMPLOYEE, old.getUsername()).getMessage());
+            } else {
+                System.out.println("Nothing was deleted.");
+            }
+        } else if (choice.equals("5")) {
+            String username = askUsername(in);
+            System.out.print("New password: ");
+            String password = in.readLine();
+            System.out.println(send(connection, RequestType.RESET_PASSWORD,
+                    new Credentials(username, password)).getMessage());
         } else {
             System.out.println("Please choose 1-5");
         }
+    }
+
+    /** Prints every employee with all the details (admin only). */
+    @SuppressWarnings("unchecked")
+    private static void showEmployees(ServerConnection connection) throws IOException {
+        List<Employee> employees = (List<Employee>) send(connection, RequestType.GET_EMPLOYEES, null).getData();
+        for (Employee e : employees) {
+            System.out.println(e + "  ID: " + e.getIdNumber() + ", phone: " + e.getPhone()
+                    + ", account: " + e.getAccountNumber());
+        }
+    }
+
+    private static String askUsername(BufferedReader in) throws IOException {
+        System.out.print("Username of the employee: ");
+        return in.readLine().trim();
+    }
+
+    /** Gets one employee from the server's list, so an update can start from the current details. */
+    @SuppressWarnings("unchecked")
+    private static Employee findEmployee(ServerConnection connection, String username) throws IOException {
+        List<Employee> employees = (List<Employee>) send(connection, RequestType.GET_EMPLOYEES, null).getData();
+        for (Employee employee : employees) {
+            if (employee.getUsername().equals(username)) {
+                return employee;
+            }
+        }
+        throw new ServiceException("There is no employee with the username " + username);
+    }
+
+    /** Asks for every detail of an employee. An empty answer keeps the value of {@code old}. */
+    private static Employee askDetails(BufferedReader in, Employee old) throws IOException {
+        String fullName = ask(in, "Full name", old.getFullName());
+        String idNumber = ask(in, "ID number (9 digits)", old.getIdNumber());
+        String phone = ask(in, "Phone", old.getPhone());
+        String account = ask(in, "Bank account number", old.getAccountNumber());
+        String branch = ask(in, "Branch", old.getBranch());
+        String roleText = ask(in, "Role " + Arrays.toString(Role.values()),
+                old.getRole() == null ? "" : old.getRole().name());
+        // An unknown role makes valueOf throw; the menu shows that as "that input is not valid".
+        Role role = Role.valueOf(roleText.toUpperCase());
+        return new Employee(old.getUsername(), role, branch, 0, fullName, idNumber, phone, account);
+    }
+
+    /** Asks one question and shows the current value in brackets; an empty answer keeps it. */
+    private static String ask(BufferedReader in, String label, String current) throws IOException {
+        System.out.print(current.isEmpty() ? label + ": " : label + " [" + current + "]: ");
+        String answer = in.readLine().trim();
+        return answer.isEmpty() ? current : answer;
     }
 }

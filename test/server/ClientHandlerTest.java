@@ -7,6 +7,7 @@ import common.RequestType;
 import common.Response;
 import common.Role;
 import common.User;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,7 +27,13 @@ class ClientHandlerTest {
 
     private UserStore store;
     private LoggedInUsers loggedInUsers;
+    private Database db;
     private ClientHandler handler;
+
+    @BeforeAll
+    static void useATemporaryDataFolder() {
+        TestEnv.init();
+    }
 
     @BeforeEach
     void createHandlerWithTwoUsers() throws IOException {
@@ -34,13 +41,15 @@ class ClientHandlerTest {
         store.addUser("dana", "pass-123", Role.CASHIER, "Tel Aviv");
         store.addUser("root", "root-pass-1", Role.ADMIN, "HQ");
         loggedInUsers = new LoggedInUsers();
+        // A temporary database: it holds the password policy (the default one: 8 characters, a digit, an upper-case letter).
+        db = new Database();
         // process() does not use the socket, so the tests do not need a real connection.
-        handler = new ClientHandler(null, store, loggedInUsers);
+        handler = new ClientHandler(null, store, loggedInUsers, db);
     }
 
     /** A second connection to the same server: its own handler, the same user list and logged-in list. */
     private ClientHandler anotherConnection() {
-        return new ClientHandler(null, store, loggedInUsers);
+        return new ClientHandler(null, store, loggedInUsers, db);
     }
 
     private Response login(ClientHandler who, String username, String password) {
@@ -138,13 +147,13 @@ class ClientHandlerTest {
     void adminCanAddAUserWhoCanThenLogInOnAnotherConnection() {
         login("root", "root-pass-1");
 
-        Response added = addUser(handler, "eli", "eli-pass-1", Role.SALESPERSON, "Haifa");
+        Response added = addUser(handler, "eli", "Eli-pass-1", Role.SALESPERSON, "Haifa");
 
         assertTrue(added.isSuccess());
         // No restart in between: a different connection can use the new account straight away.
         ClientHandler eliConnection = anotherConnection();
         Response eliLogin = eliConnection.process(
-                new Request(RequestType.LOGIN, new Credentials("eli", "eli-pass-1")));
+                new Request(RequestType.LOGIN, new Credentials("eli", "Eli-pass-1")));
         assertTrue(eliLogin.isSuccess());
         assertEquals(Role.SALESPERSON, ((User) eliLogin.getData()).getRole());
         assertEquals("Haifa", ((User) eliLogin.getData()).getBranch());
@@ -154,16 +163,16 @@ class ClientHandlerTest {
     void nonAdminCannotAddAUser() {
         login("dana", "pass-123");
 
-        Response response = addUser(handler, "eli", "eli-pass-1", Role.SALESPERSON, "Haifa");
+        Response response = addUser(handler, "eli", "Eli-pass-1", Role.SALESPERSON, "Haifa");
 
         assertFalse(response.isSuccess());
-        assertEquals("Not allowed: only an admin can add users", response.getMessage());
+        assertEquals("Not allowed: only an admin can manage employees", response.getMessage());
         assertFalse(store.exists("eli"));
     }
 
     @Test
     void nobodyCanAddAUserBeforeLoggingIn() {
-        Response response = addUser(handler, "eli", "eli-pass-1", Role.SALESPERSON, "Haifa");
+        Response response = addUser(handler, "eli", "Eli-pass-1", Role.SALESPERSON, "Haifa");
 
         assertFalse(response.isSuccess());
         assertEquals("Please log in first", response.getMessage());
@@ -185,6 +194,17 @@ class ClientHandlerTest {
         login("root", "root-pass-1");
 
         assertFalse(addUser(handler, "eli", "", Role.CASHIER, "Haifa").isSuccess());
+        assertFalse(store.exists("eli"));
+    }
+
+    @Test
+    void addingAUserWithAPasswordThatBreaksThePolicyGivesAnError() {
+        login("root", "root-pass-1");
+
+        Response response = addUser(handler, "eli", "short1A", Role.CASHIER, "Haifa");
+
+        assertFalse(response.isSuccess());
+        assertTrue(response.getMessage().contains("at least 8 characters"));
         assertFalse(store.exists("eli"));
     }
 

@@ -1,5 +1,6 @@
 package client;
 
+import common.Permission;
 import common.Request;
 import common.RequestType;
 import common.User;
@@ -28,6 +29,8 @@ public final class MainWindow extends JFrame {
 
     private final ServerConnection connection;
     private final JButton logoutButton = new JButton("Log out");
+    private final JButton employeesButton = new JButton("Manage employees");
+    private final JButton passwordButton = new JButton("Change my password");
 
     /**
      * @param user       who logged in (from the server's login answer)
@@ -61,7 +64,16 @@ public final class MainWindow extends JFrame {
 
         logoutButton.setName("logout");
         logoutButton.addActionListener(event -> logOut());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        // Only a user who may manage employees (the admin) gets the button. The server checks again anyway.
+        if (user.getRole().can(Permission.MANAGE_EMPLOYEES)) {
+            employeesButton.setName("manageEmployees");
+            employeesButton.addActionListener(event -> new AdminWindow(this, connection).setVisible(true));
+            buttons.add(employeesButton);
+        }
+        passwordButton.setName("changeMyPassword");
+        passwordButton.addActionListener(event -> new ChangePasswordDialog(this, connection).setVisible(true));
+        buttons.add(passwordButton);
         buttons.add(logoutButton);
 
         JPanel content = new JPanel(new BorderLayout(0, 16));

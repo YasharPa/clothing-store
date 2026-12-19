@@ -11,16 +11,24 @@ shared customers, employees, reports, chat between branches and logs.
 - **Login screen:** username + hidden password; passwords are stored only as salted hashes.
 - **Roles:** ADMIN, SHIFT_MANAGER, CASHIER, SALESPERSON. Only an ADMIN can create users.
 - **No double login:** the same user cannot be logged in on two computers at once.
+- **Admin screen (requirements 3 and 8):** an admin manages the employees (full name, ID number, phone,
+  bank account number, branch, employee number, role) and the password policy, in Swing.
+  Every new password is checked against the policy on the server.
+  Every employee can change their own password ("Change my password" in the main window).
 
 ## Running the program (VS Code, from the project root, JDK 21)
 1. Once: run src/server/SeedUsers.java. It creates data/users.txt with 4 test accounts (usernames admin, manager, cashier, seller; the test passwords are in SeedUsers.java).
 2. Once: run src/server/SeedStore.java. It creates the products and the stock of the 3 branches (data/inventory-products.txt, data/inventory-stock.txt). Run it before the server; it does nothing if those files already exist.
 3. Run src/server/Server.java and leave it running.
 4. Run src/client/Console.java (as many times as you like) and log in. It is the console client for customers, reports, inventory, logs and employees
+5. For the graphical client run src/client/ClientApp.java. Logged in as `admin`, the main window has a
+   "Manage employees" button that opens the admin screen (tabs: Employees, Password policy).
 
 ### Adding users
-- **Server running (normal case):** log in as an admin in the text client (`Client.java`) and type `/adduser`.
-  The new user can log in immediately; nobody has to be logged out. Only an ADMIN is allowed to do this.
+- **Server running (normal case):** log in as an admin in the graphical client and use "Manage employees" -> "Add".
+  The new employee can log in immediately; nobody has to be logged out. Only an ADMIN is allowed to do this.
+  (The text client's `/adduser` still works; it creates an account without personal details,
+  and the password must follow the password policy there too.)
 - **Server stopped (e.g. to create the very first admin):** run `src/server/AddUser.java` and answer its four questions.
   It refuses to run while the server is running (it checks whether the server's port is in use).
 
@@ -42,8 +50,10 @@ shared customers, employees, reports, chat between branches and logs.
 
 ## Folder layout
 - `src/common/` - classes both sides share: messages (`Request`, `Response`, ...), `Role`, `User`, `Protocol`
-- `src/server/` - the server: `Server`, `ClientHandler` (one per client), `UserStore`, `PasswordHasher`, `LoggedInUsers`
-- `src/client/` - the client: `ClientApp`, `LoginWindow`, `MainWindow`, `ServerConnection`, text `Client`
+- `src/server/` - the server: `Server`, `ClientHandler` (one per client), `UserStore`, `PasswordHasher`, `LoggedInUsers`,
+  `EmployeeHandler` + `EmployeeService` (employee management and the password policy)
+- `src/client/` - the client: `ClientApp`, `LoginWindow`, `MainWindow`, `ServerConnection`, text `Client`,
+  `AdminWindow` with `EmployeePanel` and `PasswordPolicyPanel`
 - `test/` - JUnit tests, same packages as `src/`
 - `docs/for-teammates.md` - how the code fits together and how to add your feature
 - `docs/spec-summary.md` - English summary of the assignment document

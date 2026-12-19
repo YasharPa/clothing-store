@@ -6,11 +6,9 @@ import common.Product;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import server.inventory.InMemoryInventoryRepository;
 import server.inventory.InventoryService;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,10 +20,6 @@ class PartThreeHandlerTest {
     private final User manager = new User("moshe", Role.SHIFT_MANAGER, "Tel Aviv");
     private final User cashier = new User("dana", Role.CASHIER, "Tel Aviv");
     private final User seller = new User("avi", Role.SALESPERSON, "Tel Aviv");
-
-    /** A fresh empty folder for every test, so the handler never reads the real data/users.txt. */
-    @TempDir
-    Path folder;
 
     private PartThreeHandler handler;
     private Database db;
@@ -41,7 +35,7 @@ class PartThreeHandlerTest {
         repository.addProduct(new Product(1, "Polo Shirt", Category.SHIRTS, 100.0));
         repository.findByBranch("Tel Aviv").addStock(1, 10);
         db = new Database();
-        handler = new PartThreeHandler(db, repository, new InventoryService(repository), folder.resolve("users.txt"));
+        handler = new PartThreeHandler(db, repository, new InventoryService(repository));
     }
 
     private Response send(User user, RequestType type, java.io.Serializable payload) {
