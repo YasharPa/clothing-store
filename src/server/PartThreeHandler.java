@@ -173,25 +173,77 @@ public class PartThreeHandler {
             customerService.get(customerId);
         }
 
+        // The stock goes first: it is the step that is refused most often (not enough units), and then the
+        // customer and the reports are never touched.
         int left = inventory.sell(user, form.productId(), form.quantity());
 
         double total = product.getPrice() * form.quantity();
-        double paid = total;
-        String promotion = "no customer";
-        synchronized (db) {
-            if (customerId != null) {
-                CustomerService.Purchase purchase = customerService.recordPurchase(customerId, total);
-                paid = purchase.paid();
-                promotion = purchase.description();
+        CustomerService.Purchase purchase;
+        try {
+            purchase = recordSale(user, product, form.quantity(), customerId, total);
+        } catch (RuntimeException e) {
+            // The customer or the sales record could not be saved (recordSale already undid them),
+            // so the units go back to the shelf: a sale counts only if all of its parts were saved.
+            System.err.println("A sale could not be saved, cancelling it: " + e);
+            try {
+                inventory.cancelSale(user, form.productId(), form.quantity());
+            } catch (RuntimeException undoFailed) {
+                System.err.println("Could not put the stock of the cancelled sale back: " + undoFailed);
             }
-            int branchId = branchIdOf(user.getBranch());
-            db.addSale(new SalesRecord(branchId, product.getId(), product.getName(), product.getCategory().name(),
-                    form.quantity(), paid, LocalDateTime.now(), user.getUsername(), customerId));
+            throw new ServiceException("The server could not save the sale, so nothing was sold. Please try again.");
         }
+
+        double paid = purchase.paid();
+        String promotion = purchase.description();
         log.log(LogType.SALE, user.getUsername(), form.quantity() + " x " + product.getName()
                 + ", total " + money(paid) + " (" + promotion + ")");
         return new Response(true, "Sold " + form.quantity() + " x " + product.getName() + ". To pay: "
                 + money(paid) + " (" + promotion + "). Left in stock: " + left);
+    }
+
+    /**
+     * The database part of a sale: the customer's purchase (price, track) and the SalesRecord for the reports.
+     * All or nothing: if anything fails, the customer and the sales list are put back as they were, the files
+     * are written again from that state, and the exception is thrown on.
+     *
+     * @return what the customer paid and the text for the receipt ("no customer" without a customer)
+     */
+    private CustomerService.Purchase recordSale(User user, Product product, int quantity, String customerId,
+                                                double total) {
+        synchronized (db) {
+            Database.Store store = db.store();
+            // A copy of the customer as they are now (Customer.convert to the same type makes a new object),
+            // and the number of sales, so a failure can put both back.
+            Customer before = customerId == null ? null : store.customers.get(customerId);
+            Customer snapshot = before == null ? null : Customer.convert(before, before.getType());
+            int salesBefore = store.sales.size();
+            try {
+                CustomerService.Purchase purchase = new CustomerService.Purchase(total, "no customer");
+                if (customerId != null) {
+                    purchase = customerService.recordPurchase(customerId, total);
+                }
+                int branchId = branchIdOf(user.getBranch());
+                db.addSale(new SalesRecord(branchId, product.getId(), product.getName(),
+                        product.getCategory().name(), quantity, purchase.paid(), LocalDateTime.now(),
+                        user.getUsername(), customerId));
+                return purchase;
+            } catch (RuntimeException e) {
+                if (snapshot != null) {
+                    store.customers.put(customerId, snapshot);
+                }
+                while (store.sales.size() > salesBefore) {
+                    store.sales.remove(store.sales.size() - 1);
+                }
+                try {
+                    // A save that failed half way may have written some of the files already; write them
+                    // again from the restored state so the files match memory.
+                    db.save();
+                } catch (RuntimeException saveFailed) {
+                    System.err.println("Could not write the data again after a failed sale: " + saveFailed);
+                }
+                throw e;
+            }
+        }
     }
 
     private Response restockItem(User user, Request request) {

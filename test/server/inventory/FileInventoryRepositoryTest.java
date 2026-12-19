@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,6 +54,39 @@ class FileInventoryRepositoryTest {
         assertEquals(3, second.findByBranch("Tel Aviv").getQuantity(2));
         assertEquals(7, second.findByBranch("Haifa").getQuantity(1));
         assertEquals(List.of("Haifa", "Tel Aviv"), second.findAllBranches());
+    }
+
+    @Test
+    void aSaveLeavesNoTempFileBehind() throws IOException {
+        FileInventoryRepository repository = open();
+        repository.addProduct(new Product(1, "Shirt", Category.SHIRTS, 50));
+        BranchInventory telAviv = repository.findByBranch("Tel Aviv");
+        telAviv.addStock(1, 4);
+        repository.save(telAviv);
+
+        assertEquals(List.of("Tel Aviv;1;4"), Files.readAllLines(folder.resolve("inventory.txt")));
+        assertFalse(Files.exists(folder.resolve("inventory.txt.tmp")));
+        assertFalse(Files.exists(folder.resolve("products.txt.tmp")));
+    }
+
+    @Test
+    void aSaveThatFailsKeepsTheLastCompleteFile() throws IOException {
+        FileInventoryRepository repository = open();
+        repository.addProduct(new Product(1, "Shirt", Category.SHIRTS, 50));
+        BranchInventory telAviv = repository.findByBranch("Tel Aviv");
+        telAviv.addStock(1, 4);
+        repository.save(telAviv);
+        // A folder with a file in it where the temp file must go: writing the temp file fails,
+        // like a full disk in the middle of a save.
+        Files.createDirectories(folder.resolve("inventory.txt.tmp"));
+        Files.writeString(folder.resolve("inventory.txt.tmp").resolve("blocker"), "x");
+
+        telAviv.addStock(1, 6);
+        assertThrows(IOException.class, () -> repository.save(telAviv));
+
+        // The real file still holds the last complete save, and the server can still start from it.
+        assertEquals(List.of("Tel Aviv;1;4"), Files.readAllLines(folder.resolve("inventory.txt")));
+        assertEquals(4, open().findByBranch("Tel Aviv").getQuantity(1));
     }
 
     @Test

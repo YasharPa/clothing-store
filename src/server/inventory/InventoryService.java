@@ -114,6 +114,29 @@ public class InventoryService {
     }
 
     /**
+     * Puts back the units that a sale took, when the rest of the sale (the customer's purchase, the sales
+     * record) could not be saved. It needs the same permission as the sale it cancels, not RESTOCK,
+     * because a cashier must be able to undo their own sale.
+     *
+     * @return how many units the branch has now
+     * @throws PermissionDeniedException if the user's role may not sell
+     * @throws IllegalArgumentException  if quantity is not greater than 0
+     * @throws InventoryException        if the change could not be saved; nothing changes then
+     */
+    public int cancelSale(User user, int productId, int quantity) {
+        require(user, Permission.SELL);
+        BranchInventory inventory = repository.findByBranch(user.getBranch());
+
+        int now;
+        synchronized (inventory) {
+            now = inventory.addStock(productId, quantity);
+            saveOrUndo(inventory, () -> inventory.removeStock(productId, quantity));
+        }
+        notifyListeners(new InventoryUpdate(user.getBranch(), productId, now));
+        return now;
+    }
+
+    /**
      * Buys new stock of a product for the user's own branch.
      *
      * @return how many units the branch has now
