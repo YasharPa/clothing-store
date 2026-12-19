@@ -5,8 +5,10 @@ import common.Product;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -180,11 +182,32 @@ public class FileInventoryRepository implements InventoryRepository {
         write(inventoryFile, lines);
     }
 
+    /**
+     * Writes the whole file through a temp file next to it, then moves the temp file over the real one.
+     * So if the server stops in the middle (a crash, a full disk), the real file is still the last complete
+     * version, never a half-written one that would stop the server from starting.
+     */
     private static void write(Path file, List<String> lines) throws IOException {
-        if (file.getParent() != null) {
-            Files.createDirectories(file.getParent());
+        Path folder = file.toAbsolutePath().getParent();
+        Files.createDirectories(folder);
+        Path tmp = folder.resolve(file.getFileName() + ".tmp");
+        try {
+            Files.write(tmp, lines, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                // Some file systems cannot replace a file in one step; a normal move is still much safer
+                // than writing over the real file.
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            try {
+                Files.deleteIfExists(tmp); // do not leave a half-written temp file behind
+            } catch (IOException cleanupFailed) {
+                e.addSuppressed(cleanupFailed); // the first problem is the one to report
+            }
+            throw e;
         }
-        Files.write(file, lines, StandardCharsets.UTF_8);
     }
 
     private static void checkText(String name, String value) {

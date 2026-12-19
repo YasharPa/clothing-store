@@ -108,6 +108,10 @@ public class ClientHandler implements Runnable {
                 // Something that is not a Request arrived: answer with an error, don't crash.
                 response = new Response(false, "Unknown message");
             }
+            // reset() makes the stream forget the objects it already sent. Without it, an object that was sent
+            // before (a Customer whose purchases changed since) is sent again only as "the same object as
+            // before", and the client keeps showing the old values.
+            out.reset();
             out.writeObject(response);
             out.flush();
         }
@@ -140,18 +144,29 @@ public class ClientHandler implements Runnable {
             return new Response(false, "A login needs a username and a password");
         }
 
-        Optional<User> result = userStore.authenticate(credentials.getUsername(), credentials.getPassword());
-        if (result.isEmpty()) {
+        User found = null;
+        boolean alreadyLoggedIn = false;
+        // Checking the password and marking the user as logged in happen under the lock of the UserStore,
+        // the same lock EmployeeService holds while it deletes an employee or changes their role or branch.
+        // So such a change happens either before this login (the login then sees the new details, or fails)
+        // or after it (the change then sees that the user is logged in and is refused). It can never fall
+        // in between and leave a deleted user, or a user with their old role, logged in.
+        synchronized (userStore) {
+            Optional<User> result = userStore.authenticate(credentials.getUsername(), credentials.getPassword());
+            if (result.isPresent()) {
+                found = result.get();
+                // The password is right. Only now do we check whether this user is already on another computer
+                // (checking first would tell anyone which users are online, without knowing a password).
+                alreadyLoggedIn = !loggedInUsers.logIn(found.getUsername());
+            }
+        }
+        if (found == null) {
             System.out.println("Failed login for \"" + credentials.getUsername() + "\"");
             log.log(LogType.LOGIN_FAILED, credentials.getUsername(), "Wrong username or password");
             // Same message for a wrong username and a wrong password, so nobody can find out which users exist.
             return new Response(false, "Wrong username or password");
         }
-
-        // The password is right. Only now do we check whether this user is already on another computer
-        // (checking first would tell anyone which users are online, without knowing a password).
-        User found = result.get();
-        if (!loggedInUsers.logIn(found.getUsername())) {
+        if (alreadyLoggedIn) {
             System.out.println("Refused a second login for \"" + found.getUsername() + "\"");
             return new Response(false, "This user is already logged in on another computer");
         }
