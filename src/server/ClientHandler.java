@@ -140,18 +140,29 @@ public class ClientHandler implements Runnable {
             return new Response(false, "A login needs a username and a password");
         }
 
-        Optional<User> result = userStore.authenticate(credentials.getUsername(), credentials.getPassword());
+        // Checking the password and marking the user as logged in happen as ONE step, under the same lock
+        // that EmployeeService holds while it checks isLoggedIn() and changes or deletes an employee.
+        // Without it, an admin could change the role or delete the account between the two steps, and the
+        // session would start with the old role, or for an account that no longer exists.
+        Optional<User> result;
+        boolean loggedIn = false;
+        synchronized (userStore) {
+            result = userStore.authenticate(credentials.getUsername(), credentials.getPassword());
+            // The password is right. Only now do we check whether this user is already on another computer
+            // (checking first would tell anyone which users are online, without knowing a password).
+            if (result.isPresent()) {
+                loggedIn = loggedInUsers.logIn(result.get().getUsername());
+            }
+        }
+
         if (result.isEmpty()) {
             System.out.println("Failed login for \"" + credentials.getUsername() + "\"");
             log.log(LogType.LOGIN_FAILED, credentials.getUsername(), "Wrong username or password");
             // Same message for a wrong username and a wrong password, so nobody can find out which users exist.
             return new Response(false, "Wrong username or password");
         }
-
-        // The password is right. Only now do we check whether this user is already on another computer
-        // (checking first would tell anyone which users are online, without knowing a password).
         User found = result.get();
-        if (!loggedInUsers.logIn(found.getUsername())) {
+        if (!loggedIn) {
             System.out.println("Refused a second login for \"" + found.getUsername() + "\"");
             return new Response(false, "This user is already logged in on another computer");
         }

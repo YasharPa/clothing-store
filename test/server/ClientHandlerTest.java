@@ -301,6 +301,32 @@ class ClientHandlerTest {
         assertFalse(loggedInUsers.isLoggedIn("dana"));
     }
 
+    /**
+     * EmployeeService changes and deletes employees while it holds the userStore lock, trusting that nobody
+     * logs in meanwhile. So a login must wait for that lock, and must then see the change.
+     */
+    @Test
+    void loginWaitsForAnEmployeeChangeAndThenSeesIt() throws Exception {
+        Response[] response = new Response[1];
+        Thread loginThread = new Thread(() -> response[0] = login("root", "root-pass-1"));
+
+        synchronized (store) {
+            loginThread.start();
+            // Wait until the login is blocked on the lock (or, with the bug, has already finished).
+            while (loginThread.getState() != Thread.State.BLOCKED && loginThread.isAlive()) {
+                Thread.sleep(5);
+            }
+            assertTrue(loginThread.isAlive(), "The login must wait while the employees are being changed");
+            assertFalse(loggedInUsers.isLoggedIn("root"));
+            store.removeEmployee("root");
+        }
+        loginThread.join(5000);
+
+        assertFalse(response[0].isSuccess());
+        assertEquals("Wrong username or password", response[0].getMessage());
+        assertFalse(loggedInUsers.isLoggedIn("root"));
+    }
+
     @Test
     void requestWithoutATypeGetsAnError() {
         Response response = handler.process(new Request(null, "hello"));
